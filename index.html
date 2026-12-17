@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<title>Car Race</title>
+<meta name="claude:search" content="A simple car racing game. Steer a red car between three lanes to dodge traffic as the speed rises. Works with taps or arrow keys.">
+<style>
+:root{--bg:#e8f1e4;--ink:#17241b;--btn:#ffcc1f;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#132019;--ink:#eef5ea;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#132019;--ink:#eef5ea;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:700 18px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:8px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#top{margin-top:8px}
+canvas{flex:1;min-height:0;max-width:100%;aspect-ratio:3/5;border-radius:12px}
+#pad{display:flex;gap:8px;width:min(100%,420px);padding:0 8px 8px;box-sizing:border-box}
+button{flex:1;padding:16px;border:0;border-radius:12px;background:var(--btn);color:#17241b;font:inherit}
+</style>
+<div id="top">Score <span id="s">0</span> · 🪙 <span id="n">0</span> · Best <span id="b">0</span></div>
+<canvas id="c" width="300" height="500"></canvas>
+<div id="pad"><button id="l">◀ Left</button><button id="g">Start</button><button id="r">Right ▶</button></div>
+<script>
+const x=c.getContext('2d');
+let coins=[],got=0,ct=0,lane=1,px=150,cars=[],score=0,best=0,run=false,over=false,t=0,off=0;
+try{best=+localStorage.best||0}catch(e){}
+b.textContent=best;
+function car(cx,cy,col){x.fillStyle='#111';for(const dx of[-28,18])for(const dy of[-30,14])x.fillRect(cx+dx,cy+dy,10,18);x.fillStyle=col;x.beginPath();x.roundRect(cx-22,cy-40,44,80,12);x.fill();x.fillStyle='#bfe6ff';x.fillRect(cx-15,cy-18,30,16);x.fillRect(cx-15,cy+18,30,10)}
+function draw(){
+x.fillStyle='#4a4f55';x.fillRect(0,0,300,500);
+x.fillStyle='#fff';for(let y=off-60;y<500;y+=60){x.fillRect(98,y,4,30);x.fillRect(198,y,4,30)}
+cars.forEach(o=>car(50+o.l*100,o.y,o.c));
+coins.forEach(o=>{x.fillStyle='#ffcc1f';x.beginPath();x.arc(50+o.l*100,o.y,14,0,7);x.fill();x.fillStyle='#8a6500';x.fillRect(48+o.l*100,o.y-7,4,14)});
+car(px,430,'#e8352b');
+if(!run){x.fillStyle='#000a';x.fillRect(0,200,300,90);x.fillStyle='#fff';x.textAlign='center';x.font='bold 26px system-ui';x.fillText(over?'Crash! Score '+score:'Car Race',150,240);x.font='16px system-ui';x.fillText('Tap Start to '+(over?'try again':'play'),150,270)}}
+let last=0;
+function loop(now){
+const d=Math.min((now-last)/16.7,3);last=now;
+if(run){const v=4+score*.15;off=(off+v*d)%60;t+=v*d;px+=(50+lane*100-px)*Math.min(.25*d,1);
+if(t>230){t=0;cars.push({l:Math.random()*3|0,y:-50,c:['#2f7de1','#ffcc1f','#30b566','#9b59d0'][Math.random()*4|0]})}
+ct+=v*d;if(ct>170){const l=Math.random()*3|0;if(!cars.some(o=>o.l==l&&o.y<80)){coins.push({l,y:-50});ct=0}}
+coins=coins.filter(o=>{o.y+=v*d;if(Math.abs(o.y-430)<54&&Math.abs(50+o.l*100-px)<36){n.textContent=++got;return false}return o.y<520&&!cars.some(c=>c.l==o.l&&Math.abs(c.y-o.y)<60)});
+cars.forEach(o=>{o.y+=v*d;if(Math.abs(o.y-430)<76&&Math.abs(50+o.l*100-px)<42){run=false;over=true;g.textContent='Again'}});
+if(run)cars=cars.filter(o=>{if(o.y<550)return true;s.textContent=++score;return false});
+if(score>best){best=score;b.textContent=best;try{localStorage.best=best}catch(e){}}}
+draw();requestAnimationFrame(loop)}
+const move=n=>{if(run)lane=Math.max(0,Math.min(2,lane+n))};
+function start(){if(run)return;cars=[];coins=[];got=ct=0;n.textContent=0;score=t=0;s.textContent=0;lane=1;px=150;run=true;g.textContent='Racing'}
+l.onpointerdown=()=>move(-1);r.onpointerdown=()=>move(1);g.onclick=start;
+c.onpointerdown=e=>move(e.offsetX<c.clientWidth/2?-1:1);
+onkeydown=e=>{if(e.key=='ArrowLeft')move(-1);if(e.key=='ArrowRight')move(1)};
+requestAnimationFrame(loop);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
