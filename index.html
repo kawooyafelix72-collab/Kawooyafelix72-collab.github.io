@@ -1,129 +1,52 @@
 <!doctype html>
-<html lang="en">
-<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#080d18">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
 <title>Car Race</title>
+<meta name="claude:search" content="A simple car racing game. Steer a red car between three lanes to dodge traffic as the speed rises. Works with taps or arrow keys.">
 <style>
-:root{color-scheme:dark;--gold:#ffd33d;--cyan:#41e7ff;--panel:#101b2c}
-*{box-sizing:border-box}
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080d18;color:#fff;font-family:system-ui,-apple-system,Segoe UI,sans-serif;user-select:none}
-body{display:flex;flex-direction:column;align-items:center;padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom);gap:9px}
-header{width:min(100%,480px);display:flex;align-items:center;justify-content:space-between;padding:8px 4px 0}
-.brand{font-weight:1000;letter-spacing:2px;font-size:20px}.brand span{color:var(--gold)}
-.stats{display:flex;gap:7px}.stat{background:var(--panel);border:1px solid #26364d;border-radius:11px;padding:6px 10px;text-align:center;min-width:62px}
-.stat small{display:block;color:#91a7c2;font-size:9px;letter-spacing:1px}.stat b{font-size:17px}
-#game{width:min(100%,480px);flex:1;min-height:0;max-height:calc(100dvh - 158px);border:1px solid #25364d;border-radius:18px;background:#111;box-shadow:0 12px 40px #0009;touch-action:none}
-.controls{width:min(100%,480px);display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:9px;padding-bottom:8px}
-button{border:1px solid #40516a;border-radius:14px;background:linear-gradient(180deg,#263850,#142235);color:#fff;font-weight:900;font-size:17px;padding:13px 8px;min-height:54px;touch-action: manipulation}
-button:active{transform:scale(.97);filter:brightness(1.25)}
-#boost{border-color:#8a6b1a;background:linear-gradient(180deg,#ffdb55,#df8e16);color:#251800;font-size:14px}
-#start{border-color:#b38a20;background:linear-gradient(180deg,#ffe36a,#e8a91c);color:#251800}
-.hint{font-size:10px;color:#8094ad;text-align:center;margin-top:-5px}
-@media(min-height:750px){#game{max-height:calc(100dvh - 180px)}}
+:root{--bg:#e8f1e4;--ink:#17241b;--btn:#ffcc1f;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#132019;--ink:#eef5ea;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#132019;--ink:#eef5ea;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:700 18px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:8px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#top{margin-top:8px}
+canvas{flex:1;min-height:0;max-width:100%;aspect-ratio:3/5;border-radius:12px}
+#pad{display:flex;gap:8px;width:min(100%,420px);padding:0 8px 8px;box-sizing:border-box}
+button{flex:1;padding:16px;border:0;border-radius:12px;background:var(--btn);color:#17241b;font:inherit}
 </style>
-</head>
-<body>
-<header><div class="brand">CAR <span>RACE</span></div><div class="stats">
- <div class="stat"><small>SCORE</small><b id="score">0</b></div>
- <div class="stat"><small>COINS</small><b id="coins">0</b></div>
- <div class="stat"><small>BEST</small><b id="best">0</b></div>
-</div></header>
-<canvas id="game" width="480" height="800" aria-label="Car Race game"></canvas>
-<div class="controls">
- <button id="left" aria-label="Steer left">◀ LEFT</button>
- <button id="start">START RACE</button>
- <button id="right" aria-label="Steer right">RIGHT ▶</button>
-</div>
-<button id="boost" style="width:min(100%,480px)">⚡ NITRO BOOST — HOLD</button>
-<div class="hint">Tap left/right side of the road or use the buttons · Arrow keys also work</div>
+<div id="top">Score <span id="s">0</span> · 🪙 <span id="n">0</span> · Best <span id="b">0</span></div>
+<canvas id="c" width="300" height="500"></canvas>
+<div id="pad"><button id="l">◀ Left</button><button id="g">Start</button><button id="r">Right ▶</button></div>
 <script>
-(()=>{
-const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
-const $=id=>document.getElementById(id);
-const W=480,H=800;
-let running=false,gameOver=false,paused=false,score=0,coinCount=0,best=0,lane=1,traffic=[],pickups=[],roadOffset=0,spawn=0,coinSpawn=0,nitro=0,boosting=false,last=0,speed=5;
-try{best=Number(localStorage.getItem('carrace_best'))||0}catch(e){}
-$('best').textContent=best;
-const horizon=205;
-function polygon(points,color){ctx.fillStyle=color;ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fill()}
-function roadEdges(y){const p=(y-horizon)/(H-horizon);return {l:150-p*112,r:330+p*112}}
-function roadX(l,y){const e=roadEdges(y);return e.l+(e.r-e.l)*(l+.5)/3}
-function drawRoad(dt){
- const sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#101d37');sky.addColorStop(.48,'#314b62');sky.addColorStop(1,'#182b28');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
- // distant skyline and hills
- polygon([[0,245],[55,190],[105,236],[160,175],[220,238],[290,184],[350,235],[410,180],[480,240],[480,310],[0,310]],'#24394b');
- for(let i=0;i<18;i++){let x=i*31-5,y=214+(i%4)*13;ctx.fillStyle=i%2?'#344b5b':'#1c3144';ctx.fillRect(x,y,24,80);ctx.fillStyle='#e9bd65';for(let j=0;j<3;j++)ctx.fillRect(x+5+j*7,y+10,3,5)}
- polygon([[0,horizon],[480,horizon],[480,H],[0,H]],'#263b35');
- const eTop=roadEdges(horizon),eBot=roadEdges(H);
- polygon([[eTop.l,horizon],[eTop.r,horizon],[eBot.r,H],[eBot.l,H]],'#343a43');
- // shoulders
- polygon([[eTop.l-8,horizon],[eTop.l,horizon],[eBot.l,H],[eBot.l-22,H]],'#d6d8d5');
- polygon([[eTop.r,horizon],[eTop.r+8,horizon],[eBot.r+22,H],[eBot.r,H]],'#d6d8d5');
- // road edge stripes
- const stripeH=44;
- for(let y=horizon-((roadOffset*1.6)%stripeH);y<H;y+=stripeH){let p=Math.max(0,(y-horizon)/(H-horizon));let q=Math.min(1,p+stripeH/(H-horizon));let a=roadEdges(horizon+p*(H-horizon)),b=roadEdges(horizon+q*(H-horizon));polygon([[a.l-5,horizon+p*(H-horizon)],[a.l,horizon+p*(H-horizon)],[b.l,horizon+q*(H-horizon)],[b.l-7,horizon+q*(H-horizon)]],Math.floor((y+roadOffset)/stripeH)%2?'#f3f1e8':'#e64a43');polygon([[a.r,horizon+p*(H-horizon)],[a.r+5,horizon+p*(H-horizon)],[b.r+7,horizon+q*(H-horizon)],[b.r,horizon+q*(H-horizon)]],Math.floor((y+roadOffset)/stripeH)%2?'#f3f1e8':'#e64a43')}
- // lane dashes
- for(let y=horizon+((roadOffset*1.5)%100);y<H;y+=100){let p=(y-horizon)/(H-horizon),q=Math.min(1,p+.055),a=roadEdges(y),b=roadEdges(horizon+q*(H-horizon));for(let k=1;k<=2;k++){let xa=a.l+(a.r-a.l)*k/3,xb=b.l+(b.r-b.l)*k/3;ctx.strokeStyle='#e8e9e5';ctx.lineWidth=1+p*5;ctx.beginPath();ctx.moveTo(xa,y);ctx.lineTo(xb,horizon+q*(H-horizon));ctx.stroke()}}
-}
-function drawCar(x,y,scale,color,player=false){
- ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
- // shadow
- ctx.fillStyle='#0009';ctx.beginPath();ctx.ellipse(0,14,34,15,0,0,Math.PI*2);ctx.fill();
- // wheels
- ctx.fillStyle='#090d13';for(const sx of [-1,1])for(const sy of [-1,1]){ctx.beginPath();ctx.roundRect(sx*25-6,sy*19-13,13,27,5);ctx.fill()}
- // body
- let grad=ctx.createLinearGradient(-28,0,28,0);grad.addColorStop(0,'#641c24');grad.addColorStop(.28,color);grad.addColorStop(.7,color);grad.addColorStop(1,'#450e18');
- ctx.fillStyle=grad;ctx.beginPath();ctx.moveTo(-29,27);ctx.lineTo(-25,-25);ctx.quadraticCurveTo(-22,-39,-12,-43);ctx.lineTo(12,-43);ctx.quadraticCurveTo(22,-39,25,-25);ctx.lineTo(29,27);ctx.quadraticCurveTo(0,38,-29,27);ctx.fill();
- // rear window and details
- ctx.fillStyle='#101f32';ctx.beginPath();ctx.moveTo(-19,-19);ctx.lineTo(-14,-34);ctx.lineTo(14,-34);ctx.lineTo(19,-19);ctx.closePath();ctx.fill();
- ctx.fillStyle='#8edfff';ctx.fillRect(-21,18,9,5);ctx.fillRect(12,18,9,5);
- ctx.fillStyle='#fff';ctx.fillRect(-22,28,10,3);ctx.fillRect(12,28,10,3);
- if(player){ctx.fillStyle='#ffdf65';ctx.fillRect(-19,-4,38,4)}
- ctx.restore();
-}
-function drawCoin(o){const p=(o.y-horizon)/(H-horizon),x=roadX(o.l,o.y),r=7+p*10;ctx.fillStyle='#ffc928';ctx.beginPath();ctx.ellipse(x,o.y,r,r*1.2,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff0a0';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='#9a6200';ctx.font=`bold ${r}px sans-serif`;ctx.textAlign='center';ctx.fillText('$',x,o.y+r*.35)}
-function overlay(title,subtitle){ctx.fillStyle='#020713b8';ctx.fillRect(25,300,430,170);ctx.strokeStyle='#ffd34c';ctx.lineWidth=2;ctx.strokeRect(25,300,430,170);ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='900 38px system-ui';ctx.fillText(title,240,365);ctx.font='600 17px system-ui';ctx.fillStyle='#d7e4f5';ctx.fillText(subtitle,240,405);ctx.font='bold 14px system-ui';ctx.fillStyle='#ffd34c';ctx.fillText('CAR RACE',240,442)}
-function render(dt){
- drawRoad(dt);
- traffic.forEach(o=>drawCar(roadX(o.l,o.y),o.y,Math.max(.35,.35+(o.y-horizon)/(H-horizon)*.72),o.color));
- pickups.forEach(drawCoin);
- let playerY=675,playerX=roadX(lane,playerY);
- if(boosting&&running){ctx.globalAlpha=.75;polygon([[playerX-10,710],[playerX+10,710],[playerX,770]],'#39dfff');ctx.globalAlpha=1}
- drawCar(playerX,playerY,1.05,'#e52f3c',true);
- if(!running){overlay(gameOver?'RACE OVER':'CAR RACE',gameOver?`Score ${score}  ·  Coins ${coinCount}`:'DODGE TRAFFIC  •  COLLECT COINS')}
- if(paused&&running)overlay('PAUSED','Press START RACE to continue');
-}
-function update(dt){
- if(!running||paused)return;
- let multiplier=boosting&&nitro>0?1.8:1;
- if(boosting&&nitro>0)nitro=Math.max(0,nitro-dt*.24);else nitro=Math.min(1,nitro+dt*.045);
- speed=(4.2+score*.018)*multiplier;roadOffset+=speed*dt*2.2;
- spawn+=dt;coinSpawn+=dt;
- if(spawn>Math.max(.48,1.15-score*.001)){spawn=0;let l=Math.floor(Math.random()*3);traffic.push({l,y:horizon-25,color:['#2388e8','#f2b927','#36b879','#9c72df'][Math.floor(Math.random()*4)]})}
- if(coinSpawn>1.05){coinSpawn=0;pickups.push({l:Math.floor(Math.random()*3),y:horizon-10})}
- traffic.forEach(o=>o.y+=speed*dt*17);
- pickups.forEach(o=>o.y+=speed*dt*17);
- const py=675;
- for(const o of traffic){if(Math.abs(o.y-py)<43&&o.l===lane){running=false;gameOver=true;$('start').textContent='TRY AGAIN';break}}
- pickups=pickups.filter(o=>{if(o.l===lane&&Math.abs(o.y-py)<38){coinCount++;$('coins').textContent=coinCount;return false}return o.y<H+40});
- traffic=traffic.filter(o=>{if(o.y>H+40){score++;$('score').textContent=score;if(score>best){best=score;$('best').textContent=best;try{localStorage.setItem('carrace_best',best)}catch(e){}}return false}return true});
- $('boost').textContent=`⚡ NITRO BOOST ${Math.round(nitro*100)}%`;
-}
-function frame(now){let dt=Math.min((now-last)/1000||0,.04);last=now;update(dt);render(dt);requestAnimationFrame(frame)}
-function move(n){if(running&&!paused)lane=Math.max(0,Math.min(2,lane+n))}
-function start(){if(running){paused=!paused;$('start').textContent=paused?'RESUME':'PAUSE';return}score=0;coinCount=0;lane=1;traffic=[];pickups=[];spawn=coinSpawn=roadOffset=0;nitro=1;gameOver=false;paused=false;running=true;$('score').textContent='0';$('coins').textContent='0';$('start').textContent='PAUSE'}
-$('left').addEventListener('pointerdown',e=>{e.preventDefault();move(-1)});
-$('right').addEventListener('pointerdown',e=>{e.preventDefault();move(1)});
-$('start').addEventListener('click',()=>{if(gameOver||!running)start();else start()});
-$('boost').addEventListener('pointerdown',e=>{e.preventDefault();boosting=true});
-for(const ev of ['pointerup','pointercancel','pointerleave'])$('boost').addEventListener(ev,()=>boosting=false);
-canvas.addEventListener('pointerdown',e=>{if(!running)return;const r=canvas.getBoundingClientRect();move(e.clientX-r.left<r.width/2?-1:1)});
-window.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')move(-1);if(e.key==='ArrowRight'||e.key==='d')move(1);if(e.code==='Space')boosting=true});
-window.addEventListener('keyup',e=>{if(e.code==='Space')boosting=false});
-render(0);requestAnimationFrame(frame);
-})();
+const x=c.getContext('2d');
+let coins=[],got=0,ct=0,lane=1,px=150,cars=[],score=0,best=0,run=false,over=false,t=0,off=0;
+try{best=+localStorage.best||0}catch(e){}
+b.textContent=best;
+function car(cx,cy,col){x.fillStyle='#111';for(const dx of[-28,18])for(const dy of[-30,14])x.fillRect(cx+dx,cy+dy,10,18);x.fillStyle=col;x.beginPath();x.roundRect(cx-22,cy-40,44,80,12);x.fill();x.fillStyle='#bfe6ff';x.fillRect(cx-15,cy-18,30,16);x.fillRect(cx-15,cy+18,30,10)}
+function draw(){
+x.fillStyle='#4a4f55';x.fillRect(0,0,300,500);
+x.fillStyle='#fff';for(let y=off-60;y<500;y+=60){x.fillRect(98,y,4,30);x.fillRect(198,y,4,30)}
+cars.forEach(o=>car(50+o.l*100,o.y,o.c));
+coins.forEach(o=>{x.fillStyle='#ffcc1f';x.beginPath();x.arc(50+o.l*100,o.y,14,0,7);x.fill();x.fillStyle='#8a6500';x.fillRect(48+o.l*100,o.y-7,4,14)});
+car(px,430,'#e8352b');
+if(!run){x.fillStyle='#000a';x.fillRect(0,200,300,90);x.fillStyle='#fff';x.textAlign='center';x.font='bold 26px system-ui';x.fillText(over?'Crash! Score '+score:'Car Race',150,240);x.font='16px system-ui';x.fillText('Tap Start to '+(over?'try again':'play'),150,270)}}
+let last=0;
+function loop(now){
+const d=Math.min((now-last)/16.7,3);last=now;
+if(run){const v=4+score*.15;off=(off+v*d)%60;t+=v*d;px+=(50+lane*100-px)*Math.min(.25*d,1);
+if(t>230){t=0;cars.push({l:Math.random()*3|0,y:-50,c:['#2f7de1','#ffcc1f','#30b566','#9b59d0'][Math.random()*4|0]})}
+ct+=v*d;if(ct>170){const l=Math.random()*3|0;if(!cars.some(o=>o.l==l&&o.y<80)){coins.push({l,y:-50});ct=0}}
+coins=coins.filter(o=>{o.y+=v*d;if(Math.abs(o.y-430)<54&&Math.abs(50+o.l*100-px)<36){n.textContent=++got;return false}return o.y<520&&!cars.some(c=>c.l==o.l&&Math.abs(c.y-o.y)<60)});
+cars.forEach(o=>{o.y+=v*d;if(Math.abs(o.y-430)<76&&Math.abs(50+o.l*100-px)<42){run=false;over=true;g.textContent='Again'}});
+if(run)cars=cars.filter(o=>{if(o.y<550)return true;s.textContent=++score;return false});
+if(score>best){best=score;b.textContent=best;try{localStorage.best=best}catch(e){}}}
+draw();requestAnimationFrame(loop)}
+const move=n=>{if(run)lane=Math.max(0,Math.min(2,lane+n))};
+function start(){if(run)return;cars=[];coins=[];got=ct=0;n.textContent=0;score=t=0;s.textContent=0;lane=1;px=150;run=true;g.textContent='Racing'}
+l.onpointerdown=()=>move(-1);r.onpointerdown=()=>move(1);g.onclick=start;
+c.onpointerdown=e=>move(e.offsetX<c.clientWidth/2?-1:1);
+onkeydown=e=>{if(e.key=='ArrowLeft')move(-1);if(e.key=='ArrowRight')move(1)};
+requestAnimationFrame(loop);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
-</body>
-  </html>
